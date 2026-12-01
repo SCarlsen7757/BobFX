@@ -21,7 +21,7 @@
     "vue-router": "^5.4.0"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-vue": "^6.0.10",
     "typescript": "^6.0.3",
