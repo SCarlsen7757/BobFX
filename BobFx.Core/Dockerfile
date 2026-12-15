@@ -22,7 +22,7 @@ ARG VERSION=0.0.0-local
 # Publish restores again, still locked: the package cache mount may have been emptied since the restore layer was built.
 RUN --mount=type=cache,target=/root/.nuget/packages dotnet publish BobFx.Core/BobFx.Core.csproj -c $BUILD_CONFIGURATION -o /app/publish /p:RestoreLockedMode=true /p:UseAppHost=false /p:Version=$VERSION /p:SkipFrontendBuild=true
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:70aed2775011f119f2f2cca25a498b252db7bd67e6a683fd2b76ac729c21e784 AS base
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0t64 libc6 libc-bin \
