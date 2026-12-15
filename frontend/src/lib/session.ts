@@ -56,7 +56,11 @@ function receive<T>(key: HubState, value: Versioned<T>) {
 }
 for (const [key, event] of Object.entries(hubStates) as Array<[HubState, string]>)
   connection.on(event, (value: Versioned<unknown>) => receive(key, value));
-connection.on('LedPreviewChanged', (value: string[]) => { if (connected.value && previewWanted) preview.value = value; });
+connection.on('LedPreviewChanged', (value: string[]) => {
+  // The hub may send the only frame for an idle strip before SubscribePreview returns.
+  // Once the snapshot is applied, keep that frame even while subscriptions are being acknowledged.
+  if (previewWanted && !syncing && !stopped && connection.state === HubConnectionState.Connected) preview.value = value;
+});
 function showBoardFrames(frames: BoardFrame[]) {
   boardFrames.value = Object.fromEntries(frames.map(frame => [frame.mac, frame.pixels === null ? null : decodeBase64(frame.pixels)]));
 }
@@ -70,20 +74,30 @@ export function synchronize(): Promise<void> {
   // The snapshot being fetched may predate what this caller just did, so it is fetched once more before it is used.
   if (syncTask) { syncAgain = true; return syncTask; }
   const generation = connectionGeneration;
+  const isCurrent = () => generation === connectionGeneration && connection.state === HubConnectionState.Connected
+    && !stopped && !document.hidden;
   syncTask = (async () => {
     syncing = true; connectionStatus.value = 'syncing'; buffered = [];
     let snapshot: UiState;
     do { syncAgain = false; snapshot = await api<UiState>(endpoints.state); } while (syncAgain);
-    if (generation !== connectionGeneration || connection.state !== HubConnectionState.Connected || stopped || document.hidden) return;
+    if (!isCurrent()) return;
     instance = snapshot.game.serverInstanceId;
     apply('game', snapshot.game); apply('effect', snapshot.effect); apply('discovery', snapshot.discovery);
     apply('installation', snapshot.installation);
     defaults.value = snapshot.defaults; limits.value = snapshot.limits;
     for (const update of buffered) update();
     buffered = []; syncing = false;
-    await synchronizePreview();
-    await synchronizeBoards();
-    connectionStatus.value = 'connected';
+    // A view can mount or leave while the other subscription is awaiting its acknowledgement.
+    let subscribedPreview: boolean | undefined;
+    let subscribedBoards: boolean | undefined;
+    while (isCurrent()) {
+      if (subscribedPreview !== previewWanted) subscribedPreview = await synchronizePreview();
+      else if (subscribedBoards !== (boardWatchers > 0)) subscribedBoards = await synchronizeBoards();
+      else {
+        connectionStatus.value = 'connected';
+        break;
+      }
+    }
   })().catch(() => {
     connectionStatus.value = 'disconnected';
     scheduleRetry();
@@ -152,6 +166,7 @@ async function synchronizePreview() {
     requested = previewWanted;
     await connection.invoke(requested ? 'SubscribePreview' : 'UnsubscribePreview');
   } while (requested !== previewWanted);
+  return requested;
 }
 /**
  * Starts or stops the live board frames for one view. Views are counted, so the frames keep coming while any view
@@ -172,7 +187,8 @@ async function synchronizeBoards() {
     requested = boardWatchers > 0;
     if (requested) showBoardFrames(await connection.invoke<BoardFrame[]>('SubscribeBoards'));
     else await connection.invoke('UnsubscribeBoards');
-  } while (requested !== boardWatchers > 0);
+  } while (requested !== (boardWatchers > 0));
+  return requested;
 }
 /** State the hub keeps up to date. It is never fetched by the query itself, which only exposes what `apply` stored. */
 function useHubState<T>(key: HubState) { return useQuery<Versioned<T>>({ queryKey: [key], enabled: false }); }
