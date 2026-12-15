@@ -7,7 +7,7 @@ COPY frontend/ ./
 # The out dir is given here, so this stage does not depend on the repository layout that vite.config.ts assumes.
 RUN npm run build -- --outDir /out --emptyOutDir
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute@sha256:65f3c7c6a25a239ab3e6719f2896147e7b68242ff2d8818dd70498bde6ef8bea AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY BobFx.Core/BobFx.Core.csproj BobFx.Core/
