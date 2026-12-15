@@ -26,6 +26,7 @@ const snapshot = (revision: number) => ({ game: versioned(revision), effect: ver
 
 beforeEach(() => {
   vi.resetModules();
+  hub.on.mockClear();
   hub.state = 'Disconnected';
   hub.start.mockReset().mockImplementation(async () => { hub.state = 'Connected'; });
   hub.stop.mockReset().mockImplementation(async () => { hub.state = 'Disconnected'; });
@@ -61,6 +62,39 @@ describe('the session', () => {
 
     expect(session.queryClient.getQueryData(['installation'])).toMatchObject({ revision: 2 });
     expect(session.connected.value).toBe(true);
+    stop();
+  });
+
+  it('keeps the only idle LED frame even when it arrives before the subscription acknowledgement', async () => {
+    api.mockResolvedValue(snapshot(1));
+    const session = await load();
+    const frame = hub.on.mock.calls.find(([event]) => event === 'LedPreviewChanged')![1] as (pixels: string[]) => void;
+    await session.setPreview(true);
+    hub.invoke.mockImplementation(async (method: string) => {
+      if (method === 'SubscribePreview') frame(['#123456']);
+      return [];
+    });
+
+    const stop = session.startSession(() => {});
+    await vi.waitFor(() => expect(session.connected.value).toBe(true));
+    expect(session.preview.value).toEqual(['#123456']);
+    await session.setPreview(false);
+    frame(['#abcdef']);
+    expect(session.preview.value).toEqual([]);
+    stop();
+  });
+
+  it('subscribes when the effects page opens while the board subscription is pending', async () => {
+    api.mockResolvedValue(snapshot(1));
+    const session = await load();
+    hub.invoke.mockImplementation(async (method: string) => {
+      if (method === 'UnsubscribeBoards') await session.setPreview(true);
+      return [];
+    });
+
+    const stop = session.startSession(() => {});
+    await vi.waitFor(() => expect(session.connected.value).toBe(true));
+    expect(hub.invoke).toHaveBeenCalledWith('SubscribePreview');
     stop();
   });
 
